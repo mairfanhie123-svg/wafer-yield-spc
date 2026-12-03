@@ -57,9 +57,12 @@ def build_sqlite_database(df: pd.DataFrame, db_path: str) -> None:
     print(f" -> sensor_readings table: {sensor_readings_df.shape}")
 
 
-if __name__ == "__main__":
-    RAW_CSV_PATH = "data/raw/uci-secom.csv"
-    DB_OUTPUT_PATH = "data/fab_yield.db"
+from pathlib import Path
 
-    cleaned_df = load_and_clean_raw_data(RAW_CSV_PATH)
-    build_sqlite_database(cleaned_df, DB_OUTPUT_PATH)
+if __name__ == "__main__":
+    PROJECT_ROOT = Path(__file__).resolve().parent.parent
+    RAW_CSV_PATH = PROJECT_ROOT / "data" / "raw" / "uci-secom.csv"
+    DB_OUTPUT_PATH = PROJECT_ROOT / "data" / "fab_yield.db"
+
+    cleaned_df = load_and_clean_raw_data(str(RAW_CSV_PATH))
+    build_sqlite_database(cleaned_df, str(DB_OUTPUT_PATH))

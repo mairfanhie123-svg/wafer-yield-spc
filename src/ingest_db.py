@@ -1,21 +1,43 @@
-import os
 import sqlite3
 import pandas as pd
+from pathlib import Path
+from typing import Union
 
 
-def load_and_clean_raw_data(csv_path: str) -> pd.DataFrame:
+def load_and_clean_raw_data(csv_path: Union[str, Path]) -> pd.DataFrame:
     """Loads raw SECOM CSV, standardizes column names, and parses timestamps."""
+    csv_path = Path(csv_path)
+    if not csv_path.is_file():
+        raise FileNotFoundError(f"Raw CSV not found: {csv_path}")
+
     df = pd.read_csv(csv_path)
+    missing_columns = {"Time", "Pass/Fail"} - set(df.columns)
+    if missing_columns:
+        raise ValueError(
+            f"Raw CSV is missing required columns: {sorted(missing_columns)}"
+        )
 
     # 1. Create a clean 1-indexed primary key for each wafer run
     df.insert(0, "wafer_id", range(1, len(df) + 1))
 
     # 2. Standardize timestamp column to ISO format string for SQLite compatibility
-    df["timestamp"] = pd.to_datetime(df["Time"]).dt.strftime("%Y-%m-%d %H:%M:%S")
+    parsed_timestamps = pd.to_datetime(df["Time"], errors="coerce")
+    invalid_timestamp_count = int(parsed_timestamps.isna().sum())
+    if invalid_timestamp_count:
+        raise ValueError(
+            f"Found {invalid_timestamp_count} timestamp(s) that could not be parsed"
+        )
+    df["timestamp"] = parsed_timestamps.dt.strftime("%Y-%m-%d %H:%M:%S")
     df = df.drop(columns=["Time"])
 
     # 3. Convert Pass/Fail (-1 = Pass, 1 = Fail) to binary is_fail (0 = Pass, 1 = Fail)
-    df["is_fail"] = df["Pass/Fail"].map({-1: 0, 1: 1})
+    is_fail = df["Pass/Fail"].map({-1: 0, 1: 1})
+    if is_fail.isna().any():
+        unexpected = sorted(set(df["Pass/Fail"].dropna()) - {-1, 1})
+        raise ValueError(
+            f"Unexpected Pass/Fail value(s); expected -1 or 1. Found: {unexpected}"
+        )
+    df["is_fail"] = is_fail
     df = df.drop(columns=["Pass/Fail"])
 
     # 4. Rename numeric sensor columns ('0'..'589') to ('sensor_0'..'sensor_589')
@@ -28,9 +50,14 @@ def load_and_clean_raw_data(csv_path: str) -> pd.DataFrame:
     return df
 
 
-def build_sqlite_database(df: pd.DataFrame, db_path: str) -> None:
+def build_sqlite_database(df: pd.DataFrame, db_path: Union[str, Path]) -> None:
     """Splits flat wafer telemetry into 3 normalized SQLite tables."""
-    os.makedirs(os.path.dirname(db_path), exist_ok=True)
+    db_path = Path(db_path)
+    db_path.parent.mkdir(parents=True, exist_ok=True)
+    if db_path.is_dir():
+        raise IsADirectoryError(
+            f"Database output path is a directory, not a SQLite file: {db_path}"
+        )
 
     # Split into 3 logical fab tables
     wafers_df = df[["wafer_id", "timestamp"]].copy()
@@ -47,9 +74,9 @@ def build_sqlite_database(df: pd.DataFrame, db_path: str) -> None:
         test_results_df.to_sql("test_results", conn, if_exists="replace", index=False)
         sensor_readings_df.to_sql("sensor_readings", conn, if_exists="replace", index=False)
 
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_wafers_id ON wafers(wafer_id);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_results_id ON test_results(wafer_id);")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_sensors_id ON sensor_readings(wafer_id);")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_wafers_id ON wafers(wafer_id);")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_results_id ON test_results(wafer_id);")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_sensors_id ON sensor_readings(wafer_id);")
 
     print(f"Success! Database saved to: {db_path}")
     print(f" -> wafers table: {wafers_df.shape}")

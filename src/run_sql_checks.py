@@ -1,4 +1,3 @@
-import os
 import sqlite3
 from pathlib import Path
 import pandas as pd
@@ -6,9 +5,17 @@ import pandas as pd
 
 def run_yield_queries(db_path: Path, sql_file_path: Path, output_dir: Path) -> None:
     """Reads SQL queries from file, executes them against SQLite, and saves reports."""
-    os.makedirs(output_dir, exist_ok=True)
+    db_path = Path(db_path)
+    sql_file_path = Path(sql_file_path)
+    output_dir = Path(output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-    with open(sql_file_path, "r", encoding="utf-8") as f:
+    if not db_path.is_file():
+        raise FileNotFoundError(f"SQLite database not found: {db_path}")
+    if not sql_file_path.is_file():
+        raise FileNotFoundError(f"SQL file not found: {sql_file_path}")
+
+    with sql_file_path.open("r", encoding="utf-8") as f:
         raw_sql = f.read()
 
     # Split individual queries by semicolon

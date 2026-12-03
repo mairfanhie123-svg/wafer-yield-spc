@@ -1,14 +1,17 @@
 import sqlite3
+import sys
 from pathlib import Path
 import numpy as np
 import pandas as pd
 import pytest
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
 from src.clean_audit import audit_and_clean_sensors
 from src.spc_analysis import run_spc_and_hypothesis_tests
 
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = PROJECT_ROOT / "data" / "fab_yield.db"
 
 
@@ -35,9 +38,9 @@ def test_audit_drops_dead_and_high_missing_sensors():
     """Tests that zero-variance and >50% missing sensors are quarantined properly."""
     synthetic_df = pd.DataFrame(
         {
-            "wafer_id":,
+            "wafer_id": range(1, 5),
             "timestamp": ["2026-01-01 00:00:00"] * 4,
-            "is_fail":,
+            "is_fail": [0, 0, 1, 1],
             "sensor_good": [10.0, 10.5, 15.2, 10.1],
             "sensor_dead": [5.0, 5.0, 5.0, 5.0],          # Zero variance
             "sensor_missing": [1.0, np.nan, np.nan, np.nan],  # 75% missing

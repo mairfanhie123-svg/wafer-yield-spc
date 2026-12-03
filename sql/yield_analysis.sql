@@ -36,19 +36,29 @@ WITH daily_yield AS (
     SELECT 
         DATE(w.timestamp) AS run_date,
         COUNT(w.wafer_id) AS wafers_tested,
-        ROUND(100.0 * SUM(1 - t.is_fail) / COUNT(w.wafer_id), 2) AS yield_pct
+        100.0 * SUM(1 - t.is_fail) / COUNT(w.wafer_id) AS yield_pct
     FROM wafers w
     INNER JOIN test_results t ON w.wafer_id = t.wafer_id
     GROUP BY DATE(w.timestamp)
     HAVING COUNT(w.wafer_id) >= 5
+),
+yield_with_lag AS (
+    SELECT
+        run_date,
+        wafers_tested,
+        ROUND(yield_pct, 2) AS yield_pct,
+        ROUND(LAG(yield_pct) OVER (ORDER BY run_date), 2) AS prev_day_yield_pct,
+        yield_pct AS yield_exact,
+        LAG(yield_pct) OVER (ORDER BY run_date) AS prev_day_yield_exact
+    FROM daily_yield
 )
 SELECT 
     run_date,
     wafers_tested,
     yield_pct,
-    LAG(yield_pct) OVER (ORDER BY run_date) AS prev_day_yield_pct,
-    ROUND(yield_pct - LAG(yield_pct) OVER (ORDER BY run_date), 2) AS yield_change_pct
-FROM daily_yield
+    prev_day_yield_pct,
+    ROUND(yield_exact - prev_day_yield_exact, 2) AS yield_change_pct
+FROM yield_with_lag
 ORDER BY yield_change_pct ASC
 LIMIT 10;
 

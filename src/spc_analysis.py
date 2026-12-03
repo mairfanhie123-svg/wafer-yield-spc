@@ -14,15 +14,30 @@ def run_spc_and_hypothesis_tests(
     across all valid sensors comparing passing vs. failing wafers.
     """
     sensor_cols = [c for c in df.columns if c.startswith("sensor_")]
+    if not sensor_cols:
+        return pd.DataFrame(
+            columns=[
+                "sensor_name", "p_value", "bonferroni_significant",
+                "pass_median", "fail_median", "median_shift",
+                "ucl_3sigma", "lcl_3sigma", "pass_ooc_pct", "fail_ooc_pct",
+            ]
+        )
+
     pass_df = df[df["is_fail"] == 0]
     fail_df = df[df["is_fail"] == 1]
+    if pass_df.empty or fail_df.empty:
+        raise ValueError("SPC analysis requires both passing and failing wafers")
 
     bonferroni_alpha = alpha / len(sensor_cols)
     results = []
 
     for col in sensor_cols:
-        pass_vals = pass_df[col].values
-        fail_vals = fail_df[col].values
+        pass_vals = pass_df[col].to_numpy(dtype=float)
+        fail_vals = fail_df[col].to_numpy(dtype=float)
+        pass_vals = pass_vals[np.isfinite(pass_vals)]
+        fail_vals = fail_vals[np.isfinite(fail_vals)]
+        if pass_vals.size == 0 or fail_vals.size == 0:
+            raise ValueError(f"Sensor {col} has no finite values in both groups")
 
         # 1. Non-parametric Mann-Whitney U test (robust to skewed fab telemetry)
         u_stat, p_val = mannwhitneyu(pass_vals, fail_vals, alternative="two-sided")

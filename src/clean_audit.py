@@ -1,7 +1,9 @@
 import os
 import sqlite3
 from pathlib import Path
+import numpy as np
 import pandas as pd
+from typing import Tuple
 
 
 def load_joined_data_from_db(db_path: Path) -> pd.DataFrame:
@@ -17,6 +19,10 @@ def load_joined_data_from_db(db_path: Path) -> pd.DataFrame:
     INNER JOIN sensor_readings s ON w.wafer_id = s.wafer_id
     ORDER BY w.wafer_id;
     """
+    db_path = Path(db_path)
+    if not db_path.is_file():
+        raise FileNotFoundError(f"SQLite database not found: {db_path}")
+
     with sqlite3.connect(db_path) as conn:
         df = pd.read_sql_query(query, conn)
 
@@ -27,13 +33,20 @@ def load_joined_data_from_db(db_path: Path) -> pd.DataFrame:
 
 def audit_and_clean_sensors(
     df: pd.DataFrame, max_missing_pct: float = 50.0
-) -> tuple[pd.DataFrame, pd.DataFrame]:
+) -> Tuple[pd.DataFrame, pd.DataFrame]:
     """
     Audits all 590 sensors for missingness and zero variance.
     Drops defective sensors and median-imputes remaining valid sensors.
     """
     meta_cols = ["wafer_id", "timestamp", "is_fail"]
+    missing_meta = [col for col in meta_cols if col not in df.columns]
+    if missing_meta:
+        raise ValueError(f"Missing required columns: {missing_meta}")
+
     sensor_cols = [c for c in df.columns if c.startswith("sensor_")]
+    if sensor_cols:
+        df = df.copy()
+        df[sensor_cols] = df[sensor_cols].replace([np.inf, -np.inf], np.nan)
 
     audit_records = []
     valid_sensors = []
